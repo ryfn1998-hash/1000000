@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>全球點擊挑戰 - Ryfn R&D Center</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@700;900&display=swap" rel="stylesheet">
+    <script src="https://www.gstatic.com/firebasejs/9.6.10/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.10/firebase-database-compat.js"></script>
+    <style>
+        /* --- 新春暖金漸層波 (移除科技藍，改為金紅瑞光) --- */
+        .tech-wave {
+            position: fixed;
+            /* 金色到紅色的漸層擴散 */
+            background: radial-gradient(circle, rgba(255, 215, 0, 0.7) 0%, rgba(255, 69, 0, 0.3) 45%, transparent 75%);
+            border-radius: 50%;
+            pointer-events: none;
+            z-index: 10001;
+            transform: translate(-50%, -50%);
+            animation: wave-expand 0.8s ease-out forwards;
+            filter: blur(8px); /* 增加柔和感 */
+        }
+        @keyframes wave-expand { 
+            0% { width: 0; height: 0; opacity: 1; } 
+            100% { width: 650px; height: 650px; opacity: 0; } 
+        }
+
+        /* --- 驗證層：春節大氣紅 --- */
+        #verification-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: radial-gradient(circle, #2b0000 0%, #0d0101 100%); 
+            z-index: 9999;
+            display: flex; justify-content: center; align-items: center;
+            cursor: pointer; transition: opacity 0.8s ease;
+        }
+        #verification-text {
+            color: #ffd700; font-size: 18px; font-weight: 900; letter-spacing: 3px; text-align: center;
+            text-shadow: 0 0 15px rgba(255, 215, 0, 0.5);
+            animation: v-pulse 2s infinite;
+        }
+        @keyframes v-pulse { 0%, 100% { transform: scale(1); opacity: 0.6; } 50% { transform: scale(1.05); opacity: 1; } }
+
+        /* --- 基礎設定 (完全復原原版) --- */
+        body { 
+            margin: 0; padding: 0;
+            display: flex; flex-direction: column; align-items: center; 
+            min-height: 100vh; background: #0d0101; 
+            font-family: 'Inter', "Microsoft JhengHei", sans-serif; 
+            color: white; box-sizing: border-box; overflow-y: auto;
+        }
+
+        .announcement-bar {
+            width: 100%; background: #000; border-bottom: 2px solid #ffd700;
+            padding: 10px 0; position: sticky; top: 0; z-index: 2000;
+            display: flex; align-items: center; overflow: hidden;
+        }
+        .announcement-tag { background: #d40000; color: white; padding: 4px 15px; font-weight: 900; font-size: 14px; white-space: nowrap; z-index: 2; margin-left: 10px; border-radius: 4px; }
+        .marquee-container { flex: 1; overflow: hidden; position: relative; display: flex; align-items: center; }
+        .marquee-text { display: inline-block; white-space: nowrap; padding-left: 100%; color: #ffd700; font-weight: 700; font-size: 14px; animation: marquee-fix 12s linear infinite; will-change: transform; }
+        @keyframes marquee-fix { 0% { transform: translateX(0); } 100% { transform: translateX(-100%); } }
+
+        .container { width: 100%; max-width: 500px; padding: 20px 10px; display: flex; flex-direction: column; align-items: center; flex: 1; }
+        .info-bar { margin-bottom: 20px; background: rgba(212, 0, 0, 0.1); padding: 12px 25px; border-radius: 15px; border: 1px solid rgba(255, 215, 0, 0.2); text-align: center; width: 100%; box-sizing: border-box; }
+        
+        /* 滾輪計數器 */
+        .odometer-wrapper {
+            position: relative; padding: 15px 30px; margin-bottom: 30px;
+            background: rgba(40, 0, 0, 0.3); border-radius: 20px; overflow: hidden;
+            display: flex; justify-content: center; align-items: center;
+            backdrop-filter: blur(8px); border: 1px solid rgba(255, 215, 0, 0.3);
+        }
+        .odometer-wrapper::before {
+            content: ''; position: absolute; top: -50%; left: -50%; width: 200%; height: 200%;
+            background: radial-gradient(circle, transparent 35%, #ffd700 45%, #b8860b 55%, transparent 70%);
+            animation: fluid-rotate 10s linear infinite; z-index: 0; opacity: 0.8; filter: blur(20px);
+        }
+        @keyframes fluid-rotate { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        .odometer { position: relative; z-index: 1; display: flex; justify-content: center; align-items: center; font-size: 80px; font-weight: 900; height: 100px; line-height: 100px; overflow: hidden; letter-spacing: -3px; text-shadow: 0 0 20px rgba(255, 215, 0, 0.5); }
+        .digit-box { height: 100px; width: 55px; position: relative; overflow: hidden; display: none; }
+        .digit-box.active { display: block; }
+        .digit-list { position: absolute; width: 100%; transition: transform 0.6s cubic-bezier(0.45, 0.05, 0.55, 0.95); top: 0; left: 0; }
+        .digit-list div { height: 100px; text-align: center; }
+        .comma { width: 20px; text-align: center; font-size: 70px; color: #fff; display: none; padding-top: 5px; font-weight: 900; }
+        .comma.active { display: block; }
+        
+        .white-btn { 
+            position: relative; outline: none; border: 2px solid #ffd700; cursor: pointer; 
+            background: linear-gradient(135deg, #e60000 0%, #b30000 50%, #800000 100%); 
+            color: #fff; padding: 18px 0; width: 100%; max-width: 300px;
+            font-size: 26px; font-weight: 900; border-radius: 100px; overflow: hidden; transition: 0.1s;
+            box-shadow: 0 4px 20px rgba(212, 0, 0, 0.4);
+        }
+        .white-btn:active { transform: scale(0.95); }
+        
+        .firework-p { position: fixed; pointer-events: none; z-index: 100; animation: fw-explode 1.5s ease-out forwards; width: 5px; height: 5px; border-radius: 50%; }
+        @keyframes fw-explode { 0% { transform: translate(0,0) scale(1); opacity: 1; } 100% { transform: translate(var(--ex), var(--ey)) scale(0); opacity: 0; } }
+
+        .dashboard-card { background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(212, 0, 0, 0.3); border-radius: 12px; padding: 20px; width: 100%; margin-top: 40px; box-sizing: border-box; }
+        .progress-fill { width: 0%; height: 100%; background: linear-gradient(90deg, #d40000, #ffd700, #d40000); background-size: 200% 100%; animation: gradient-move 3s linear infinite; }
+        @keyframes gradient-move { 0% { background-position: 0% 50%; } 100% { background-position: 200% 50%; } }
+        
+        .leaderboard-card { background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 215, 0, 0.3); border-radius: 12px; padding: 20px; width: 100%; margin-top: 20px; box-sizing: border-box; }
+        .leaderboard-item { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; background: rgba(255,255,255,0.05); border-radius: 8px; margin-bottom: 10px; font-size: 13px; }
+        .rank-1 { border: 1px solid rgba(255, 215, 0, 0.4); background: rgba(255, 215, 0, 0.1); }
+        
+        .dynamic-ad-box {
+            width: 100%; margin-top: 30px; min-height: 200px; padding: 40px 20px; border-radius: 15px; text-align: center; box-sizing: border-box;
+            background: #111; border: 2px solid rgba(255, 215, 0, 0.2); display: flex; align-items: center; justify-content: center;
+        }
+        #adBoxContent { font-size: 28px; font-weight: 900; color: #fff; text-shadow: 0 0 15px rgba(255, 215, 0, 0.6); white-space: pre-wrap; transition: opacity 0.5s; }
+
+        .footer { width: 100%; margin-top: 50px; padding: 40px 0; border-top: 1px solid rgba(255, 255, 255, 0.1); display: flex; flex-direction: column; align-items: center; gap: 20px; }
+        .footer-logo { max-width: 250px; border-radius: 10px; }
+    </style>
+</head>
+<body onload="autoLang()">
+
+<div id="verification-overlay" onclick="verifyUser(event)">
+    <div id="verification-text">🧧 恭喜發財，點擊螢幕來驗證用戶 🧧<br><small>Click to verify</small></div>
+</div>
+
+<div class="announcement-bar">
+    <div class="announcement-tag" id="ui-ann">公告</div>
+    <div class="marquee-container">
+        <div class="marquee-text" id="topMarqueeText">🧧 載入公告中... 🧧</div>
+    </div>
+</div>
+
+<div class="container">
+    <div class="info-bar">
+        <div style="font-size: 13px; color: #ffd700; font-weight: 900; display: flex; align-items: center; justify-content: center;">
+            <span style="width:8px; height:8px; background:#ff4500; border-radius:50%; margin-right:8px; animation: blink 1.5s infinite;"></span>
+            <span id="onlineText">連線中...</span>
+        </div>
+        <div style="font-size: 11px; color: #884444;"><span id="ui-srv">伺服器時間</span>：<span id="nyTime">--:--:--</span> (EST)</div>
+        <div style="font-size: 10px; color: #d40000; margin-top: 4px;"><span id="ui-visit">網站累積瀏覽</span>：<span id="visitCount">0</span> <span id="ui-unit">次</span></div>
+    </div>
+    
+    <div id="ui-title" style="font-size: 15px; color: #ffd700; font-weight: 900; letter-spacing: 5px; margin-bottom: 10px; text-shadow: 0 0 10px rgba(212, 0, 0, 0.8);">🧨 2026 全球新年點擊挑戰 🧨</div>
+    <div class="odometer-wrapper"><div id="roller" class="odometer"></div></div>
+    <button id="ui-btn" class="white-btn" onclick="handleNewYearClick(event)">立即點擊 🧧</button>
+
+    <div class="dashboard-card">
+        <div style="display:flex; justify-content:space-between; border-bottom:1px solid rgba(212,0,0,0.3); padding-bottom:10px; margin-bottom:15px;">
+            <span id="ui-db" style="font-size:14px; font-weight:900; color:#ff4500;">數據監控儀表板</span>
+            <span style="font-size:10px; color:#ffd700;">● <span id="ui-live">實時同步</span></span>
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:15px;">
+            <div style="background:rgba(255,255,255,0.03); padding:10px; border-radius:8px; border-left:4px solid #d40000;">
+                <div id="ui-rem" style="font-size:10px; color:#888;">剩餘目標</div>
+                <div id="remainingValue" style="font-size:16px; font-weight:900;">----</div>
+            </div>
+            <div style="background:rgba(255,255,255,0.03); padding:10px; border-radius:8px; border-left:4px solid #ffd700;">
+                <div id="ui-rate" style="font-size:10px; color:#888;">達成率</div>
+                <div id="percentText" style="font-size:16px; font-weight:900; color:#ffd700;">0.00%</div>
+            </div>
+        </div>
+        <div style="width:100%; height:12px; background:rgba(255,255,255,0.1); border-radius:20px; overflow:hidden;"><div id="fillBar" class="progress-fill"></div></div>
+    </div>
+
+    <div class="leaderboard-card">
+        <div id="ui-rank" style="font-size: 14px; font-weight: 900; color: #ffd700; margin-bottom: 15px;">🏆 全球國家排行</div>
+        <div id="leaderboardList"></div>
+    </div>
+
+    <div style="width:100%; margin-top:20px; display:flex; flex-direction:column; gap:10px;">
+        <a id="ui-sup" href="https://sites.google.com/view/1000000click/%E8%B4%8A%E5%8A%A9" target="_blank" style="text-decoration:none; color:white; background:#000; border:2px solid #d40000; padding:12px; border-radius:50px; text-align:center; font-weight:900; font-size:14px;">支持開發者 🧧</a>
+        <a id="ui-dc" href="https://discord.gg/mns2Ra4Yt2" target="_blank" style="text-decoration:none; color:white; background:#b30000; border:1px solid #ffd700; padding:12px; border-radius:8px; text-align:center; font-weight:900; font-size:14px;">官方 DISCORD</a>
+    </div>
+
+    <div class="dynamic-ad-box"><div id="adBoxContent">載入中...</div></div>
+</div>
+
+<footer class="footer">
+    <img src="https://cdn.discordapp.com/attachments/1400476609034850465/1461944229755355329/Background_Eraser.jpeg?ex=696c6529&is=696b13a9&hm=660338d70f2fa11365b3b45aff02676095129afc2017e28cf282086e6e26b160&" alt="Logo" class="footer-logo">
+    <div style="font-size:11px; color:#777; text-align:center; line-height:1.6;">© 2026 <b>Ryfn Research and Development Center</b>.<br><span id="ui-sys">系統架構</span>：Ryfn888</div>
+</footer>
+
+<script>
+    // --- Firebase 配置 ---
+    const firebaseConfig = {
+        apiKey: "AIzaSyAhstatd52tItPyVGs0yFpMr72r9v4UfVY",
+        authDomain: "project-3642988709307035960.firebaseapp.com",
+        databaseURL: "https://project-3642988709307035960-default-rtdb.firebaseio.com",
+        projectId: "project-3642988709307035960",
+        appId: "1:119344257869:web:4e9c095e23eaa7bb1db504"
+    };
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+    
+    const countRef = db.ref('global_counter');
+    const visitRef = db.ref('visit_count');
+    const countryRef = db.ref('country_stats');
+    const adsRef = db.ref('admin_settings/ads');
+    const marqueeTextRef = db.ref('admin_settings/marquee_text');
+    const presenceRef = db.ref('presence');
+
+    let globalTotal = 0; let userCountry = "TW";
+    let isVerified = false;
+
+    // --- 暖金漸層光波 ---
+    function triggerSpringWave(x, y) {
+        const wave = document.createElement('div');
+        wave.className = 'tech-wave';
+        wave.style.left = x + 'px'; wave.style.top = y + 'px';
+        document.body.appendChild(wave);
+        wave.onanimationend = () => wave.remove();
+    }
+
+    // --- 驗證邏輯 ---
+    function verifyUser(e) {
+        const x = e.clientX || e.touches[0].clientX;
+        const y = e.clientY || e.touches[0].clientY;
+        triggerSpringWave(x, y); // 驗證時觸發暖金波
+        isVerified = true;
+        const overlay = document.getElementById('verification-overlay');
+        overlay.style.opacity = '0';
+        setTimeout(() => { overlay.style.display = 'none'; }, 800);
+    }
+
+    // --- 點擊按鈕 (煙火) ---
+    function handleNewYearClick(e) {
+        if (!isVerified) return;
+        countRef.transaction(c => (c || 0) + 1);
+        countryRef.child(userCountry).transaction(c => (c || 0) + 1);
+        const cx = (e.clientX || (e.touches && e.touches[0].clientX));
+        const cy = (e.clientY || (e.touches && e.touches[0].clientY));
+        for (let i = 0; i < 6; i++) {
+            const p = document.createElement('div'); p.className = 'firework-p'; p.style.background = '#ffd700';
+            p.style.left = cx + 'px'; p.style.top = cy + 'px';
+            p.style.setProperty('--ex', (Math.random() * 200 - 100) + 'px');
+            p.style.setProperty('--ey', (Math.random() * 200 - 100) + 'px');
+            document.body.appendChild(p); p.onanimationend = () => p.remove();
+        }
+    }
+
+    // --- 排行榜邏輯 ---
+    function getFlag(c) { return String.fromCodePoint(...c.toUpperCase().split('').map(x => 127397 + x.charCodeAt(0))); }
+    function updateRank(data) {
+        const list = document.getElementById('leaderboardList');
+        const sorted = Object.entries(data || {}).sort((a,b) => b[1]-a[1]).slice(0,5);
+        list.innerHTML = "";
+        sorted.forEach(([code, val], i) => {
+            const item = document.createElement('div');
+            item.className = `leaderboard-item ${i===0?'rank-1':''}`;
+            const pct = globalTotal > 0 ? ((val/globalTotal)*100).toFixed(1) : 0;
+            item.innerHTML = `<div><b>${i+1}.</b> ${getFlag(code)} ${code}</div><div style="text-align:right;"><span style="color:#ff4500; font-weight:900;">${val.toLocaleString()}</span> <small>(${pct}%)</small></div>`;
+            list.appendChild(item);
+        });
+    }
+
+    // --- 計數器 ---
+    function initRoller() {
+        const r = document.getElementById('roller'); r.innerHTML = "";
+        for (let i = 0; i < 10; i++) {
+            if (i > 0 && i % 3 === 0) { const c = document.createElement('div'); c.className = "comma"; c.id = `comma-${i}`; c.innerText = ","; r.insertBefore(c, r.firstChild); }
+            const b = document.createElement('div'); b.className = "digit-box"; b.id = `box-${i}`;
+            let l = `<div class="digit-list" id="list-${i}">`;
+            for (let j = 0; j <= 9; j++) l += `<div>${j}</div>`;
+            l += `<div>0</div></div>`; b.innerHTML = l; r.insertBefore(b, r.firstChild);
+        }
+    }
+    initRoller();
+
+    function render(num) {
+        globalTotal = num;
+        let s = num.toString().padStart(10, "0");
+        for (let i = 0; i < 10; i++) {
+            const box = document.getElementById(`box-${i}`);
+            const list = document.getElementById(`list-${i}`);
+            const val = parseInt(s[s.length - 1 - i]);
+            if (i < num.toString().length) {
+                box.classList.add('active');
+                if (i % 3 === 0 && i > 0) document.getElementById(`comma-${i}`).classList.add('active');
+                list.style.transform = `translateY(-${val * 100}px)`;
+            }
+        }
+        const pct = Math.min((num/1000000)*100, 100).toFixed(2);
+        document.getElementById('percentText').innerText = pct + "%";
+        document.getElementById('fillBar').style.width = pct + "%";
+        document.getElementById('remainingValue').innerText = Math.max(1000000-num, 0).toLocaleString();
+    }
+
+    // --- 監聽 ---
+    countRef.on('value', s => render(s.val() || 0));
+    countryRef.on('value', s => updateRank(s.val()));
+    visitRef.transaction(c => (c || 0) + 1);
+    visitRef.on('value', s => document.getElementById('visitCount').innerText = (s.val() || 0).toLocaleString());
+    marqueeTextRef.on('value', s => { document.getElementById('topMarqueeText').innerText = s.val() || "🧧 歡迎來到 2026 全球挑戰！ 🧧"; });
+    
+    // 廣告
+    let adList = []; let currentAdIdx = 0; let adT = null;
+    adsRef.on('value', (s) => { adList = s.val() ? Object.values(s.val()) : []; if (adList.length) rotateAds(); });
+    function rotateAds() {
+        const ad = adList[currentAdIdx];
+        const content = document.getElementById('adBoxContent');
+        const box = document.querySelector('.dynamic-ad-box');
+        content.style.opacity = 0;
+        setTimeout(() => {
+            content.innerText = ad.text; content.style.opacity = 1;
+            box.style.background = `linear-gradient(-45deg, ${ad.color1}, ${ad.color2}, ${ad.color1})`;
+            box.style.backgroundSize = "400% 400%";
+        }, 500);
+        adT = setTimeout(() => { currentAdIdx = (currentAdIdx + 1) % adList.length; rotateAds(); }, (ad.duration || 5) * 1000);
+    }
+
+    // 語言
+    const dict = {
+        zh: { ann: "公告", srv: "伺服器時間", visit: "網站累積瀏覽", unit: "次", title: "🧨 2026 全球新年點擊挑戰 🧨", btn: "立即點擊 🧧", db: "數據監控儀表板", live: "實時同步", rem: "剩餘目標", rate: "達成率", rank: "🏆 全球國家排行", sup: "支持開發者 🧧", sys: "系統架構", online: "人在線", verify: "🧧 恭喜發財，點擊螢幕來驗證用戶 🧧" },
+        en: { ann: "NEWS", srv: "Server Time", visit: "Total Visits", unit: "Times", title: "🧨 2026 Global Click Challenge 🧨", btn: "CLICK NOW 🧧", db: "DASHBOARD", live: "Live Sync", rem: "Remaining", rate: "Rate", rank: "🏆 Global Ranking", sup: "Support Dev 🧧", sys: "Architecture", online: "Online", verify: "🧧 Happy New Year, Click to verify 🧧" }
+    };
+    function autoLang() {
+        const lang = navigator.language.split('-')[0];
+        const curL = dict[lang] ? lang : 'zh';
+        const d = dict[curL];
+        Object.keys(d).forEach(key => { if(document.getElementById(`ui-${key}`)) document.getElementById(`ui-${key}`).innerText = d[key]; });
+        document.getElementById('verification-text').innerHTML = d.verify;
+    }
+
+    fetch('https://ipapi.co/json/').then(r => r.json()).then(d => userCountry = d.country_code || "TW");
+    setInterval(() => {
+        const opt = { timeZone: 'America/New_York', hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' };
+        document.getElementById('nyTime').innerText = new Intl.DateTimeFormat('zh-TW', opt).format(new Date());
+    }, 1000);
+
+    let onlineNum = 0;
+    const pres = presenceRef.push();
+    db.ref('.info/connected').on('value', s => { if(s.val()) { pres.onDisconnect().remove(); pres.set(true); } });
+    presenceRef.on('value', s => { 
+        onlineNum = s.numChildren(); 
+        document.getElementById('onlineText').innerText = onlineNum + " Online"; 
+    });
+</script>
+</body>
+</html>
